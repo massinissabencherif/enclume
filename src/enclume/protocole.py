@@ -76,7 +76,8 @@ def _texte(valeur, nom, maximum, obligatoire=True):
 
 
 def valider_url(url) -> str:
-    if not isinstance(url, str) or not URL_GITHUB.fullmatch(url):
+    if not isinstance(url, str) or not URL_GITHUB.fullmatch(url) \
+            or any(seg in (".", "..") for seg in url.removesuffix(".git").split("/")[3:]):
         raise DemandeInvalide("URL refusée : seule https://github.com/<compte>/<dépôt> est acceptée")
     return url
 

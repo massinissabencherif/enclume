@@ -188,7 +188,7 @@ class FauxDocker:
         code = 1 if self.echec and self.echec in " ".join(args) else 0
         sortie = "Accepting HTTP Socket connections" if args[:2] == ["docker", "logs"] else ""
         if args[:2] == ["docker", "inspect"]:
-            sortie = "172.30.0.2\n"
+            sortie = "runsc\n" if "{{.HostConfig.Runtime}}" in args else "172.30.0.2\n"
         if options.get("text"):
             return subprocess.CompletedProcess(args, code, sortie, "erreur simulée")
         return subprocess.CompletedProcess(args, code, sortie.encode(), b"erreur simulee")
@@ -204,7 +204,7 @@ class FauxPopen:
         self.stdout = open(lecture, "rb")
         self.returncode = 0
 
-    def wait(self):
+    def wait(self, timeout=None):
         return 0
 
     def kill(self):

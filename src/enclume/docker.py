@@ -65,10 +65,12 @@ def args_mission_creer(ident: str, expire: int, mission: Mission, ip_relais: str
 def args_relais_creer(ident: str, expire: int) -> list[str]:
     return [
         "docker", "create", "--runtime=runsc", "--name", nom_relais(ident), *_etiquettes(ident, expire),
-        "--read-only", "--cap-drop=ALL", "--security-opt", "no-new-privileges",
+        "--read-only", "--cap-drop=ALL", "--security-opt", "no-new-privileges", "--ipc=private",
         "--memory", "256m", "--memory-swap", "256m", "--cpus", "0.5", "--pids-limit", "64",
-        "--tmpfs", "/tmp:size=32m", "--tmpfs", "/var/run:size=1m", "--tmpfs", "/var/log/squid:size=8m",
-        "--tmpfs", "/var/spool/squid:size=8m", "--user", "proxy",
+        "--ulimit", "nofile=1024:2048",
+        "--tmpfs", "/tmp:size=32m,nosuid,nodev,noexec", "--tmpfs", "/var/run:size=1m,nosuid,nodev,noexec",
+        "--tmpfs", "/var/log/squid:size=8m,nosuid,nodev,noexec",
+        "--tmpfs", "/var/spool/squid:size=8m,nosuid,nodev,noexec", "--user", "proxy",
         "--log-driver", "local", "--log-opt", "max-size=1m", "--log-opt", "max-file=1", "--log-opt", "compress=false",
         "--network", RESEAU_SORTIE, IMAGE_RELAIS,
     ]
