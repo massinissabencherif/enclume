@@ -22,6 +22,7 @@ class Source:
     depot: Path
     ref: str = "HEAD"
     cible: str = "."  # sous-dossier de /travail/source
+    chemin: str = "."  # seul ce sous-dossier du dépôt est envoyé (ex. l'épreuve d'une cartouche, jamais sa référence)
 
 
 @dataclass(frozen=True)
@@ -40,9 +41,10 @@ class Resultat:
 def _valider_source(source: Source) -> None:
     if not _REF.fullmatch(source.ref) or source.ref.startswith("-") or ".." in source.ref:
         raise DemandeInvalide(f"référence git invalide : {source.ref!r}")
-    if source.cible != "." and (not _CIBLE.fullmatch(source.cible)
-                                or any(p in (".", "..") for p in PurePosixPath(source.cible).parts)):
-        raise DemandeInvalide(f"chemin cible invalide : {source.cible!r}")
+    for nom, valeur in (("cible", source.cible), ("chemin", source.chemin)):
+        if valeur != "." and (not _CIBLE.fullmatch(valeur)
+                              or any(p in (".", "..") for p in PurePosixPath(valeur).parts)):
+            raise DemandeInvalide(f"{nom} invalide : {valeur!r}")
 
 
 def _racine(depot: Path) -> Path:
@@ -64,8 +66,9 @@ def construire_archive(sources: list[Source]) -> tuple[list[str], bytes]:
             racine = _racine(source.depot)
             noms.append(racine.name)
             prefixe = "" if source.cible == "." else source.cible.rstrip("/") + "/"
+            arbre = source.ref if source.chemin == "." else f"{source.ref}:{source.chemin}"
             res = subprocess.run(["git", "-C", str(racine), "archive", "--format=tar",
-                                  f"--prefix={prefixe}", source.ref, "--"], capture_output=True, check=False)
+                                  f"--prefix={prefixe}", arbre, "--"], capture_output=True, check=False)
             if res.returncode != 0:
                 raise DemandeInvalide(f"git archive a échoué pour {racine.name}@{source.ref}")
             total += len(res.stdout)

@@ -91,3 +91,17 @@ def test_executer_distingue_infrastructure_et_concurrent(tmp_path, monkeypatch):
     monkeypatch.setattr(cli.subprocess, "Popen", lambda *a, **k: FauxSsh(fin))
     concurrent = cli.executer("vps", {}, b"", tmp_path)
     assert concurrent.code == 1 and not concurrent.infrastructure_en_echec and concurrent.sortie == "1 failed"
+
+
+def test_seul_le_sous_dossier_demande_est_envoye(tmp_path):
+    banc = _depot(tmp_path, "banc", {"cartouches/c/epreuve/noter.sh": "echo", "cartouches/c/reference/solution.py": "x"})
+    _, archive = construire_archive([Source(banc, "HEAD", "epreuve", "cartouches/c/epreuve")])
+    with tarfile.open(fileobj=io.BytesIO(archive)) as t:
+        fichiers = sorted(m.name for m in t.getmembers() if m.isreg())
+    assert fichiers == ["epreuve/noter.sh"]
+
+
+@pytest.mark.parametrize("chemin", ["../x", "/abs", "a/../b"])
+def test_chemin_piege_refuse(chemin):
+    with pytest.raises(DemandeInvalide):
+        construire_archive([Source(Path("."), "HEAD", "e", chemin)])
