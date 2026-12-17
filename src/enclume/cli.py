@@ -14,10 +14,14 @@ import tomllib
 from datetime import datetime
 from pathlib import Path
 
-from .protocole import ARCHIVE_MAX, VERSION, DemandeInvalide, valider_url
+from .protocole import ARCHIVE_MAX, ID_MISSION, VERSION, DemandeInvalide, valider_url
 
 DEPOTS_PUBLICS = ("veille-ia", "livre", "hub-mcp", "labo-moniteur", "enclume")
 ORCHESTRATEUR = "/srv/enclume/bin/enclume-orchestrateur"
+SORTIE_TAR_MAX = 64 * 1024 * 1024
+EXTRACTION_OCTETS_MAX = 50 * 1024 * 1024
+EXTRACTION_ENTREES_MAX = 2000
+TAILLE_BLOC = 64 * 1024
 
 
 def dossier_labo() -> Path:
@@ -88,27 +92,61 @@ def extraire(contenu: bytes, destination: Path) -> int:
     import io
     destination.mkdir(parents=True, exist_ok=True)
     racine = destination.resolve()
-    n = 0
-    with tarfile.open(fileobj=io.BytesIO(contenu), mode="r:") as archive:
-        for membre in archive.getmembers():
-            cible = (racine / membre.name).resolve()
-            if not cible.is_relative_to(racine):
-                continue
-            archive.extract(membre, racine, filter="data")
-            n += membre.isreg()
-    return n
+    fichiers = 0
+    octets = 0
+    try:
+        with tarfile.open(fileobj=io.BytesIO(contenu), mode="r|") as archive:
+            for numero, membre in enumerate(archive, start=1):
+                if numero > EXTRACTION_ENTREES_MAX:
+                    break
+                if not (membre.isdir() or membre.isreg()):
+                    continue
+                cible = (racine / membre.name).resolve()
+                if cible == racine or not cible.is_relative_to(racine):
+                    continue
+                if membre.isdir():
+                    cible.mkdir(parents=True, exist_ok=True, mode=0o755)
+                    continue
+                if membre.size < 0 or octets + membre.size > EXTRACTION_OCTETS_MAX:
+                    break
+                source = archive.extractfile(membre)
+                if source is None:
+                    continue
+                cible.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+                with cible.open("wb") as sortie:
+                    reste = membre.size
+                    while reste:
+                        bloc = source.read(min(TAILLE_BLOC, reste))
+                        if not bloc:
+                            raise tarfile.ReadError("fichier tronqué dans l'archive")
+                        sortie.write(bloc)
+                        reste -= len(bloc)
+                cible.chmod(0o644)
+                fichiers += 1
+                octets += membre.size
+    except tarfile.TarError:
+        pass
+    return fichiers
 
 
 def dialoguer(hote: str, entete: dict, archive: bytes, labo: Path, sortie=sys.stdout) -> int:
     proc = subprocess.Popen(["ssh", "-o", "BatchMode=yes", "-T", hote, ORCHESTRATEUR],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-    proc.stdin.write((json.dumps(entete, ensure_ascii=False) + "\n").encode() + archive)
-    proc.stdin.close()
+    try:
+        proc.stdin.write((json.dumps(entete, ensure_ascii=False) + "\n").encode() + archive)
+    except BrokenPipeError:
+        pass
+    try:
+        proc.stdin.close()
+    except BrokenPipeError:
+        pass
     code = 1
     while ligne := proc.stdout.readline():
         try:
             t = json.loads(ligne)
         except ValueError:
+            continue
+        if not isinstance(t, dict):
             continue
         if t.get("type") == "sortie":
             sortie.write(t.get("texte", ""))
@@ -120,11 +158,23 @@ def dialoguer(hote: str, entete: dict, archive: bytes, labo: Path, sortie=sys.st
             code = 1
             break
         elif t.get("type") == "fin":
-            taille = int(t.get("sortie_tar") or 0)
+            taille = t.get("sortie_tar", 0)
+            if isinstance(taille, bool) or not isinstance(taille, int) or not 0 <= taille <= SORTIE_TAR_MAX:
+                print("[enclume] erreur : taille de l'archive de sortie invalide (64 Mo maximum)", file=sys.stderr)
+                proc.stdout.close()
+                code = 1
+                break
+            ident = t.get("id")
+            if taille > 0 and (not isinstance(ident, str) or not ID_MISSION.fullmatch(ident)):
+                print("[enclume] erreur : identifiant de mission invalide dans la réponse", file=sys.stderr)
+                proc.stdout.close()
+                code = 1
+                break
             contenu = proc.stdout.read(taille) if taille else b""
-            if contenu and t.get("id"):
-                n = extraire(contenu, labo / "enclume" / t["id"])
-                print(f"[enclume] {n} fichier(s) rapatrié(s) dans {labo / 'enclume' / t['id']}", file=sys.stderr)
+            if contenu:
+                destination = labo / "enclume" / ident
+                n = extraire(contenu, destination)
+                print(f"[enclume] {n} fichier(s) rapatrié(s) dans {destination}", file=sys.stderr)
             for ignore in t.get("ignores") or []:
                 print(f"[enclume] ignoré : {ignore}", file=sys.stderr)
             if t.get("tronquee"):
