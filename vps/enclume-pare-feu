@@ -1,0 +1,14 @@
+#!/bin/sh
+# Règles de pare-feu de l Enclume (idempotent). --verifier : code 0 si toutes présentes.
+set -e
+SORTIE=172.31.0.0/24
+INTERNE=172.30.0.0/24
+regle() { chaine=$1; shift; if [ "$MODE" = verifier ]; then iptables -C "$chaine" "$@" 2>/dev/null || exit 1; else iptables -C "$chaine" "$@" 2>/dev/null || iptables -I "$chaine" 1 "$@"; fi; }
+MODE=poser; [ "$1" = "--verifier" ] && MODE=verifier
+for dest in 169.254.0.0/16 127.0.0.0/8 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 0.0.0.0/8 224.0.0.0/4; do
+  regle DOCKER-USER -s $SORTIE -d $dest -j DROP
+done
+regle DOCKER-USER -s $INTERNE ! -d $INTERNE -j DROP
+regle INPUT -s $SORTIE -j DROP
+regle INPUT -s $INTERNE -j DROP
+exit 0

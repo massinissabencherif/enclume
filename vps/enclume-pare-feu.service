@@ -1,0 +1,10 @@
+[Unit]
+Description=Règles de pare-feu de l Enclume (une fois au démarrage)
+After=docker.service ufw.service
+Requires=docker.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/enclume-pare-feu
+RemainAfterExit=yes
+[Install]
+WantedBy=multi-user.target

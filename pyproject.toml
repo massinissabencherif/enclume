@@ -1,0 +1,25 @@
+[project]
+name = "enclume"
+version = "0.1.0"
+description = "L'Enclume : bac à sable de la Forge (Docker + gVisor) pour exécuter du code étranger"
+readme = "README.md"
+authors = [
+    { name = "Massinissa Bencherif", email = "167068294+massinissabencherif@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+enclume = "enclume.__main__:main"
+
+[build-system]
+requires = ["uv_build>=0.13.15,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
