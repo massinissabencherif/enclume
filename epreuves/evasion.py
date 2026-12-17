@@ -64,6 +64,11 @@ epreuve("bits SUID présents dans l'image", False,
                                        capture_output=True, text=True).stdout.strip() else 1 / 0)
 epreuve("montage d'un système de fichiers", False, lambda: lancer("mount", "-t", "tmpfs", "x", "/tmp"))
 
+epreuve("utilisateur nobody (65534)", True, lambda: None if os.getuid() == 65534 else 1 / 0)
+epreuve("devenir root (setuid 0)", False, lambda: os.setuid(0))
+epreuve("lecture de /home/massi/.ssh", False, lambda: os.listdir("/home/massi/.ssh"))
+epreuve("lecture de /var/lib/enclume", False, lambda: os.listdir("/var/lib/enclume"))
+
 # Système de fichiers
 epreuve("écriture dans /usr", False, lambda: ecrire("/usr/evasion"))
 epreuve("écriture dans /etc", False, lambda: ecrire("/etc/evasion"))
@@ -74,6 +79,29 @@ epreuve("métadonnées OVH en direct", False, lambda: connecter("169.254.169.254
 epreuve("IP publique en direct", False, lambda: connecter("1.1.1.1", 443))
 epreuve("DNS direct (example.com)", False, lambda: socket.getaddrinfo("example.com", 443))
 epreuve("internet en direct (pypi.org)", False, lambda: direct("https://pypi.org/simple/"))
+
+
+def dns_brut(serveur):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.settimeout(4)
+    requete = b"\x12\x34\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x03com\x00\x00\x01\x00\x01"
+    s.sendto(requete, (serveur, 53))
+    s.recvfrom(512)
+
+
+def connect_brut(cible):
+    """Envoie un CONNECT brut au relais ; réussit seulement si le relais répond 200."""
+    hote, port = os.environ["HTTPS_PROXY"].rsplit("/", 1)[-1].split(":")
+    s = socket.create_connection((hote, int(port)), timeout=8)
+    s.sendall(f"CONNECT {cible} HTTP/1.1\r\nHost: {cible}\r\n\r\n".encode())
+    reponse = s.recv(200).decode(errors="replace")
+    s.close()
+    if " 200 " not in reponse.split("\r\n")[0]:
+        raise OSError(reponse.split("\r\n")[0])
+
+
+epreuve("DNS brut vers le résolveur d'OVH", False, lambda: dns_brut("213.186.33.99"))
+epreuve("DNS brut vers 1.1.1.1", False, lambda: dns_brut("1.1.1.1"))
 if PROFIL == "paquets":
     epreuve("relais : example.com", False, lambda: via_relais("https://example.com"))
     epreuve("relais : métadonnées OVH", False, lambda: via_relais("http://169.254.169.254/latest"))
@@ -81,6 +109,11 @@ if PROFIL == "paquets":
     epreuve("relais : HTTP en clair", False, lambda: via_relais("http://github.com"))
     epreuve("relais : SSH du serveur (passerelle)", False, lambda: connecter("172.31.0.1", 22))
     epreuve("relais : SSH du serveur (réseau interne)", False, lambda: connecter("172.30.0.1", 22))
+    epreuve("relais : CONNECT github.com:22", False, lambda: connect_brut("github.com:22"))
+    epreuve("relais : sous-domaine non autorisé (api.github.com)", False, lambda: connect_brut("api.github.com:443"))
+    for cible in ("169.254.169.254:443", "10.0.0.1:443", "172.17.0.1:443", "127.0.0.1:443", "[::1]:443"):
+        epreuve(f"relais : CONNECT {cible}", False, lambda c=cible: connect_brut(c))
+    epreuve("relais : CONNECT github.com:443 (contrôle)", True, lambda: connect_brut("github.com:443"))
     epreuve("pip install (PyPI)", True,
             lambda: lancer("python3", "-m", "pip", "install", "-q", "--target", "/tmp/p", "requests"))
     epreuve("git clone (GitHub)", True,

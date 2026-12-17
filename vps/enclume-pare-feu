@@ -11,4 +11,7 @@ done
 regle DOCKER-USER -s $INTERNE ! -d $INTERNE -j DROP
 regle INPUT -s $SORTIE -j DROP
 regle INPUT -s $INTERNE -j DROP
+# Réseaux Docker conformes : sous-réseaux attendus, IPv6 désactivé, réseau interne sans sortie, pas d'ICC en sortie.
+[ "$(docker network inspect enclume-interne --format '{{.Internal}} {{.EnableIPv6}} {{(index .IPAM.Config 0).Subnet}}' 2>/dev/null)" = "true false $INTERNE" ] || { echo "réseau enclume-interne non conforme" >&2; exit 1; }
+[ "$(docker network inspect enclume-sortie --format '{{.EnableIPv6}} {{(index .IPAM.Config 0).Subnet}} {{index .Options "com.docker.network.bridge.enable_icc"}}' 2>/dev/null)" = "false $SORTIE false" ] || { echo "réseau enclume-sortie non conforme" >&2; exit 1; }
 exit 0
