@@ -1,0 +1,8 @@
+#!/usr/bin/python3 -I
+"""Lanceur de l'Enclume sur le VPS."""
+import sys
+
+sys.path.insert(0, "/srv/enclume/lib")
+from enclume.superviseur import main  # noqa: E402
+
+sys.exit(main())

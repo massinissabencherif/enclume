@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from enclume!")
+"""L'Enclume : bac à sable de la Forge."""
