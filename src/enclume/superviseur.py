@@ -196,12 +196,12 @@ def superviser(ident: str, base: Path = BASE, run: Executer = executer, popen=su
         except ValueError:
             pass  # hors du fil principal (tests)
         run(d.args_supprimer(d.nom_mission(ident), d.nom_relais(ident)))
+        verrou.close()  # libéré avant de publier le résultat : la mission suivante peut enchaîner
         resultat["duree_s"] = round(time.monotonic() - debut, 1)
         temporaire = dossier / "resultat.json.tmp"
         temporaire.write_text(json.dumps(resultat, ensure_ascii=False), encoding="utf-8")
         temporaire.replace(dossier / "resultat.json")
         (dossier / "entree.tar").unlink(missing_ok=True)
-        verrou.close()
     return resultat
 
 
