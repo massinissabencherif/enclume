@@ -133,6 +133,51 @@ def test_sortie_plafonds():
     assert filtrer_tar(nombreux, io.BytesIO(), entrees_max=5).fichiers == 5
 
 
+class FluxZeros:
+    """Flux synthétique : un préfixe réel, puis autant de zéros que demandé."""
+
+    def __init__(self, prefixe):
+        self.prefixe = io.BytesIO(prefixe)
+
+    def read(self, taille=-1):
+        bloc = self.prefixe.read(taille)
+        if bloc or taille == 0:
+            return bloc
+        return b"\0" * (taille if taille >= 0 else 64 * 1024)
+
+
+def test_sortie_fichier_creux_coupe():
+    petit = _info("sortie/avant.txt", taille=2)
+    enorme = _info("sortie/creux", taille=10 * 1024**3)
+    prefixe = petit.tobuf() + b"ok" + b"\0" * 510 + enorme.tobuf()
+    propre = io.BytesIO()
+    bilan = filtrer_tar(FluxZeros(prefixe), propre, lus_max=1024 * 1024)
+    propre.seek(0)
+    with tarfile.open(fileobj=propre) as archive:
+        assert archive.getnames() == ["sortie/avant.txt"]
+    assert bilan.interrompu is True
+
+
+def test_sortie_avalanche_entrees():
+    source = io.BytesIO(b"".join(
+        _info(f"sortie/lien-{i}", tarfile.SYMTYPE, cible="cible").tobuf()
+        for i in range(10_000)
+    ) + b"\0" * 1024)
+    bilan = filtrer_tar(source, io.BytesIO())
+    assert bilan.interrompu is True
+    assert len(bilan.ignores) <= 51
+    assert bilan.ignores[-1].startswith("… et ")
+
+
+def test_sortie_pas_de_decompression():
+    source = io.BytesIO()
+    with tarfile.open(fileobj=source, mode="w:gz") as archive:
+        archive.addfile(_info("sortie/comprime", taille=1), io.BytesIO(b"x"))
+    source.seek(0)
+    bilan = filtrer_tar(source, io.BytesIO())
+    assert bilan.fichiers == 0 and bilan.octets == 0
+
+
 # --- commande Mac ---------------------------------------------------------------------------------
 
 def _depot(tmp_path, nom):
@@ -167,6 +212,77 @@ def test_extraction_reste_dans_la_destination(tmp_path):
     assert cli.extraire(contenu.getvalue(), tmp_path / "dest") == 1
     assert (tmp_path / "dest" / "sortie" / "ok.txt").read_bytes() == b"ok"
     assert not (tmp_path / "hors.txt").exists()
+
+
+def test_extraire_archive_hostile(tmp_path):
+    membres = [
+        (_info("sortie/relatif", tarfile.SYMTYPE, cible="ok.txt"), None),
+        (_info("sortie/absolu", tarfile.SYMTYPE, cible="/etc/passwd"), None),
+        (_info("sortie/tube", tarfile.FIFOTYPE), None),
+    ]
+    membres.extend((_info(f"sortie/f-{i}"), None) for i in range(3000))
+    destination = tmp_path / "dest"
+    assert cli.extraire(_tar(membres).getvalue(), destination) == 1997
+    assert len(list((destination / "sortie").iterdir())) == 1997
+    assert not (destination / "sortie" / "relatif").exists()
+    assert not (destination / "sortie" / "absolu").exists()
+    assert not (destination / "sortie" / "tube").exists()
+
+    # Le membre annonce 60 Mo, mais son contenu n'est volontairement pas alloué.
+    grosse = _info("sortie/60mo", taille=60 * 1024 * 1024).tobuf()
+    assert cli.extraire(grosse, tmp_path / "gros") == 0
+
+
+class FauxEntree:
+    def __init__(self, casse=False):
+        self.casse = casse
+
+    def write(self, _contenu):
+        if self.casse:
+            raise BrokenPipeError
+
+    def close(self):
+        if self.casse:
+            raise BrokenPipeError
+
+
+class FauxSSH:
+    def __init__(self, reponse, casse=False):
+        self.stdin = FauxEntree(casse)
+        self.stdout = io.BytesIO(reponse)
+
+    def wait(self):
+        return 0
+
+
+def _dialoguer_reponse(monkeypatch, tmp_path, trame, contenu=b"", casse=False):
+    proc = FauxSSH((json.dumps(trame) + "\n").encode() + contenu, casse)
+    monkeypatch.setattr(cli.subprocess, "Popen", lambda *_a, **_k: proc)
+    return cli.dialoguer("vps", {}, b"archive", tmp_path)
+
+
+def test_dialoguer_id_forge(tmp_path, monkeypatch, capsys):
+    contenu = _tar([(_info("pwn", taille=1), b"x")]).getvalue()
+    trame = {"type": "fin", "id": "../../.ssh", "sortie_tar": len(contenu), "code": 0}
+    assert _dialoguer_reponse(monkeypatch, tmp_path, trame, contenu) == 1
+    assert "identifiant de mission invalide" in capsys.readouterr().err
+    assert not (tmp_path / ".ssh").exists()
+    assert not (tmp_path / "enclume").exists()
+
+
+@pytest.mark.parametrize("taille", [-1, 10**12])
+def test_dialoguer_taille_hors_bornes(tmp_path, monkeypatch, capsys, taille):
+    trame = {"type": "fin", "id": "../../.ssh", "sortie_tar": taille, "code": 0}
+    assert _dialoguer_reponse(monkeypatch, tmp_path, trame) == 1
+    assert "taille de l'archive de sortie invalide" in capsys.readouterr().err
+    assert not (tmp_path / ".ssh").exists()
+    assert not (tmp_path / "enclume").exists()
+
+
+def test_dialoguer_lit_erreur_apres_tuyau_casse(tmp_path, monkeypatch, capsys):
+    trame = {"type": "erreur", "message": "archive refusée"}
+    assert _dialoguer_reponse(monkeypatch, tmp_path, trame, casse=True) == 1
+    assert "archive refusée" in capsys.readouterr().err
 
 
 def test_journal_au_format_de_la_vigie(tmp_path):
