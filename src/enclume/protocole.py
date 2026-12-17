@@ -12,7 +12,7 @@ from dataclasses import asdict, dataclass
 
 VERSION = 1
 ACTIONS = ("lancer", "etat", "arreter", "nettoyer")
-IMAGES = ("python", "node")
+IMAGES = ("python", "node", "calcul")
 RESEAUX = ("aucun", "paquets")
 ARCHIVE_MAX = 200 * 1024 * 1024
 TITRE_MAX = 120

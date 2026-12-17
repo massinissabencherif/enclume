@@ -7,7 +7,7 @@ from .protocole import Mission
 RESEAU_INTERNE = "enclume-interne"
 RESEAU_SORTIE = "enclume-sortie"
 PORT_RELAIS = 3128
-IMAGES = {"python": "enclume-python:1", "node": "enclume-node:1"}
+IMAGES = {"python": "enclume-python:1", "node": "enclume-node:1", "calcul": "enclume-calcul:1"}
 IMAGE_RELAIS = "enclume-relais:1"
 
 
