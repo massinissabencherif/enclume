@@ -55,6 +55,19 @@ def _racine(depot: Path) -> Path:
     return Path(res.stdout.strip())
 
 
+PROPRIETAIRE = "massinissabencherif"
+
+
+def origine_publique(depot: Path, nom: str, proprietaire: str = PROPRIETAIRE) -> bool:
+    """Vrai si l'origine du dépôt est bien le dépôt public du labo de ce nom sur GitHub."""
+    res = subprocess.run(["git", "-C", str(depot), "remote", "get-url", "origin"],
+                         capture_output=True, text=True, check=False)
+    url = res.stdout.strip()
+    attendues = {f"git@github.com:{proprietaire}/{nom}.git", f"git@github.com:{proprietaire}/{nom}",
+                 f"https://github.com/{proprietaire}/{nom}.git", f"https://github.com/{proprietaire}/{nom}"}
+    return res.returncode == 0 and url in attendues
+
+
 def construire_archive(sources: list[Source]) -> tuple[list[str], bytes]:
     """Assemble le `git archive` de chaque source sous sa cible ; renvoie (noms des dépôts, archive)."""
     if not sources:
@@ -91,6 +104,10 @@ def lancer(sources: list[Source], commande: str, image: str = "python", reseau: 
         prives = [n for n in noms if n not in cfg["depots_publics"]]
         if prives:
             raise DemandeInvalide(f"réseau refusé : {', '.join(prives)} hors des dépôts publics du labo")
+        sans_origine = [s.depot.name for s, n in zip(sources, noms) if not origine_publique(_racine(s.depot), n)]
+        if sans_origine:
+            raise DemandeInvalide(f"réseau refusé : l'origine de {', '.join(sans_origine)} n'est pas le dépôt "
+                                  f"public du labo sur GitHub")
     titre = (titre or f"{'+'.join(noms)} : {commande}")[:120]
     entete = {"version": VERSION, "action": "lancer", "titre": titre,
               "source": {"type": "archive", "taille_archive": len(archive)}, "commande": commande,

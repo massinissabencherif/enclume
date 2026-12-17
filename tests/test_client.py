@@ -57,6 +57,8 @@ def test_paquets_refuse_si_une_source_est_privee(tmp_path, monkeypatch):
 def test_lancer_transmet_et_rend_le_resultat(tmp_path, monkeypatch):
     monkeypatch.setenv("LABO_IA_DIR", str(tmp_path / "labo"))
     depot = _depot(tmp_path, "veille-ia", {"a.txt": "a"})
+    subprocess.run(["git", "-C", str(depot), "remote", "add", "origin",
+                    "git@github.com:massinissabencherif/veille-ia.git"], check=True)
     recu = {}
 
     def faux_executer(hote, entete, archive, labo, sortie):
@@ -105,3 +107,14 @@ def test_seul_le_sous_dossier_demande_est_envoye(tmp_path):
 def test_chemin_piege_refuse(chemin):
     with pytest.raises(DemandeInvalide):
         construire_archive([Source(Path("."), "HEAD", "e", chemin)])
+
+
+def test_paquets_refuse_un_dossier_au_nom_public_sans_la_bonne_origine(tmp_path, monkeypatch):
+    monkeypatch.setenv("LABO_IA_DIR", str(tmp_path / "labo"))
+    faux = _depot(tmp_path, "veille-ia", {"a.txt": "a"})  # nom public, mais aucune origine GitHub du labo
+    monkeypatch.setattr(client, "executer", lambda *a, **k: None)
+    with pytest.raises(DemandeInvalide, match="origine"):
+        client.lancer([Source(faux)], "ls", reseau="paquets")
+    subprocess.run(["git", "-C", str(faux), "remote", "add", "origin", "git@github.com:quelquun/veille-ia.git"], check=True)
+    with pytest.raises(DemandeInvalide, match="origine"):
+        client.lancer([Source(faux)], "ls", reseau="paquets")
