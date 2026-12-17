@@ -70,7 +70,7 @@ def test_mission_toutes_les_couches():
     for couche in ["--runtime=runsc", "--read-only", "--user 65534:65534", "--cap-drop=ALL",
                    "--security-opt no-new-privileges", "--ipc=private", "--init", "--pids-limit 256",
                    "--memory 1024m", "--memory-swap 1024m", "--network none", "--log-driver local",
-                   "/travail:size=1g,nosuid,nodev"]:
+                   "/travail:size=1g,nosuid,nodev,exec"]:
         assert couche in texte
     for interdit in ["-v", "--volume", "--mount", "--privileged", "--device", "docker.sock"]:
         assert interdit not in args and "docker.sock" not in texte

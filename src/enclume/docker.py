@@ -52,7 +52,7 @@ def args_mission_creer(ident: str, expire: int, mission: Mission, ip_relais: str
         "--ipc=private", "--init", "--pids-limit", "256", "--ulimit", "nofile=1024:2048",
         "--cpus", str(mission.cpus), "--memory", f"{mission.memoire_mo}m",
         "--memory-swap", f"{mission.memoire_mo}m",
-        "--tmpfs", "/travail:size=1g,nosuid,nodev", "--tmpfs", "/tmp:size=512m,nosuid,nodev,exec",
+        "--tmpfs", "/travail:size=1g,nosuid,nodev,exec", "--tmpfs", "/tmp:size=512m,nosuid,nodev,exec",
         "--log-driver", "local", "--log-opt", "max-size=10m", "--log-opt", "max-file=1", "--log-opt", "compress=false",
         "--network", RESEAU_INTERNE if mission.reseau == "paquets" else "none",
     ]
