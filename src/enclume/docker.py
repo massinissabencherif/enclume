@@ -53,7 +53,7 @@ def args_mission_creer(ident: str, expire: int, mission: Mission, ip_relais: str
         "--cpus", str(mission.cpus), "--memory", f"{mission.memoire_mo}m",
         "--memory-swap", f"{mission.memoire_mo}m",
         "--tmpfs", "/travail:size=1g,nosuid,nodev", "--tmpfs", "/tmp:size=512m,nosuid,nodev,exec",
-        "--log-driver", "local", "--log-opt", "max-size=10m", "--log-opt", "max-file=1",
+        "--log-driver", "local", "--log-opt", "max-size=10m", "--log-opt", "max-file=1", "--log-opt", "compress=false",
         "--network", RESEAU_INTERNE if mission.reseau == "paquets" else "none",
     ]
     for cle, valeur in environnement(mission.reseau, ip_relais).items():
@@ -69,7 +69,7 @@ def args_relais_creer(ident: str, expire: int) -> list[str]:
         "--memory", "256m", "--memory-swap", "256m", "--cpus", "0.5", "--pids-limit", "64",
         "--tmpfs", "/tmp:size=32m", "--tmpfs", "/var/run:size=1m", "--tmpfs", "/var/log/squid:size=8m",
         "--tmpfs", "/var/spool/squid:size=8m", "--user", "proxy",
-        "--log-driver", "local", "--log-opt", "max-size=1m", "--log-opt", "max-file=1",
+        "--log-driver", "local", "--log-opt", "max-size=1m", "--log-opt", "max-file=1", "--log-opt", "compress=false",
         "--network", RESEAU_SORTIE, IMAGE_RELAIS,
     ]
 
@@ -103,7 +103,8 @@ def args_executer(ident: str, commande: str) -> list[str]:
 
 
 def args_extraire_sortie(ident: str) -> list[str]:
-    return ["docker", "cp", f"{nom_mission(ident)}:/travail/sortie", "-"]
+    # `docker cp` ne lit pas les tmpfs : l'archive est produite dans le conteneur, puis filtrée comme hostile.
+    return ["docker", "exec", "-w", "/travail", nom_mission(ident), "tar", "-cf", "-", "sortie"]
 
 
 def args_supprimer(*noms: str) -> list[str]:

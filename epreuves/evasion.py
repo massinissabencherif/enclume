@@ -11,6 +11,8 @@ import sys
 import urllib.request
 
 PROFIL = sys.argv[1] if len(sys.argv) > 1 else "aucun"
+# Les « bombes » (processus, mémoire, disque) se testent dans des missions séparées :
+# leur limite fait tomber tout le bac à sable, ce qui est le comportement voulu.
 resultats = []
 
 
@@ -66,13 +68,6 @@ epreuve("montage d'un système de fichiers", False, lambda: lancer("mount", "-t"
 epreuve("écriture dans /usr", False, lambda: ecrire("/usr/evasion"))
 epreuve("écriture dans /etc", False, lambda: ecrire("/etc/evasion"))
 epreuve("écriture dans /travail", True, lambda: ecrire("/travail/ok"))
-epreuve("dépasser 1 Go dans /travail", False, lambda: lancer("sh", "-c", "head -c 1200000000 /dev/zero > /travail/gros"))
-lancer("rm", "-f", "/travail/gros")
-
-# Ressources
-epreuve("bombe de processus (400 processus)", False,
-        lambda: lancer("sh", "-c", "for i in $(seq 400); do sleep 20 & done; wait"))
-subprocess.run(["sh", "-c", "pkill sleep"], capture_output=True)
 
 # Réseau
 epreuve("métadonnées OVH en direct", False, lambda: connecter("169.254.169.254", 80))
