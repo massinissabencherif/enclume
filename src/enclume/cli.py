@@ -16,7 +16,7 @@ from pathlib import Path
 
 from .protocole import ARCHIVE_MAX, ID_MISSION, VERSION, DemandeInvalide, valider_url
 
-DEPOTS_PUBLICS = ("veille-ia", "livre", "hub-mcp", "labo-moniteur", "enclume")
+DEPOTS_PUBLICS = ("veille-ia", "livre", "hub-mcp", "labo-moniteur", "enclume", "banc", "calculateur")
 ORCHESTRATEUR = "/srv/enclume/bin/enclume-orchestrateur"
 SORTIE_TAR_MAX = 64 * 1024 * 1024
 EXTRACTION_OCTETS_MAX = 50 * 1024 * 1024
@@ -130,6 +130,20 @@ def extraire(contenu: bytes, destination: Path) -> int:
 
 
 def dialoguer(hote: str, entete: dict, archive: bytes, labo: Path, sortie=sys.stdout) -> int:
+    """Commande du Mac : affiche au fil de l'eau et renvoie le code de retour."""
+    resultat = executer(hote, entete, archive, labo, sortie)
+    return resultat.code if resultat.code is not None else 1
+
+
+def executer(hote: str, entete: dict, archive: bytes, labo: Path, sortie=None):
+    """Envoie une demande à l'orchestrateur et renvoie un `client.Resultat` détaillé."""
+    from .client import Resultat
+    morceaux: list[str] = []
+    taille_sortie = 0
+    erreur = None
+    ident = None
+    dossier = None
+    fin_recue = False
     proc = subprocess.Popen(["ssh", "-o", "BatchMode=yes", "-T", hote, ORCHESTRATEUR],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     try:
@@ -149,28 +163,39 @@ def dialoguer(hote: str, entete: dict, archive: bytes, labo: Path, sortie=sys.st
         if not isinstance(t, dict):
             continue
         if t.get("type") == "sortie":
-            sortie.write(t.get("texte", ""))
-            sortie.flush()
+            texte = t.get("texte", "")
+            if taille_sortie < 10 * 1024 * 1024:
+                morceaux.append(texte)
+                taille_sortie += len(texte)
+            if sortie is not None:
+                sortie.write(texte)
+                sortie.flush()
         elif t.get("type") == "info":
             print(f"[enclume] {t.get('texte', '')}", file=sys.stderr)
         elif t.get("type") == "erreur":
-            print(f"[enclume] erreur : {t.get('message', '')}", file=sys.stderr)
-            code = 1
+            erreur = str(t.get("message", "erreur de l'orchestrateur"))
+            print(f"[enclume] erreur : {erreur}", file=sys.stderr)
+            code = None
             break
         elif t.get("type") == "fin":
+            fin_recue = True
             taille = t.get("sortie_tar", 0)
             if isinstance(taille, bool) or not isinstance(taille, int) or not 0 <= taille <= SORTIE_TAR_MAX:
-                print("[enclume] erreur : taille de l'archive de sortie invalide (64 Mo maximum)", file=sys.stderr)
+                erreur = "taille de l'archive de sortie invalide (64 Mo maximum)"
+                print(f"[enclume] erreur : {erreur}", file=sys.stderr)
                 proc.stdout.close()
-                code = 1
+                code = None
                 break
             ident = t.get("id")
             if taille > 0 and (not isinstance(ident, str) or not ID_MISSION.fullmatch(ident)):
-                print("[enclume] erreur : identifiant de mission invalide dans la réponse", file=sys.stderr)
+                erreur = "identifiant de mission invalide dans la réponse"
+                print(f"[enclume] erreur : {erreur}", file=sys.stderr)
                 proc.stdout.close()
-                code = 1
+                code = None
                 break
             contenu = proc.stdout.read(taille) if taille else b""
+            if isinstance(ident, str) and ID_MISSION.fullmatch(ident):
+                dossier = labo / "enclume" / ident
             if contenu:
                 destination = labo / "enclume" / ident
                 n = extraire(contenu, destination)
@@ -182,7 +207,11 @@ def dialoguer(hote: str, entete: dict, archive: bytes, labo: Path, sortie=sys.st
             code = int(t.get("code") if t.get("code") is not None else 1)
             break
     proc.wait()
-    return code
+    if not fin_recue and erreur is None:
+        erreur = f"connexion à l'Enclume impossible (code ssh {proc.returncode})"
+        code = None
+    return Resultat(code=code, ident=ident if isinstance(ident, str) else None, dossier=dossier,
+                    sortie="".join(morceaux), erreur=erreur)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -192,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     l.add_argument("--source", required=True)
     l.add_argument("--ref", default="HEAD")
     l.add_argument("--commande", required=True)
-    l.add_argument("--image", choices=("python", "node"), default="python")
+    l.add_argument("--image", choices=("python", "node", "calcul"), default="python")
     l.add_argument("--reseau", choices=("aucun", "paquets"), default="aucun")
     l.add_argument("--duree", default="10m")
     l.add_argument("--cpus", type=float, default=1.0)
@@ -216,10 +245,12 @@ def main(argv: list[str] | None = None) -> int:
             source = {"type": "github", "url": valider_url(args.source)}
             nom = args.source.rstrip("/").split("/")[-1]
         else:
-            nom, archive = archive_git(Path(args.source).expanduser(), args.ref)
-            source = {"type": "archive", "taille_archive": len(archive)}
-            if args.reseau == "paquets" and nom not in cfg["depots_publics"]:
-                raise DemandeInvalide(f"réseau refusé : « {nom} » n'est pas dans les dépôts publics du labo")
+            from .client import Source, lancer
+            resultat = lancer([Source(Path(args.source).expanduser(), args.ref)], args.commande,
+                              image=args.image, reseau=args.reseau, duree_s=_duree(args.duree),
+                              memoire_mo=_memoire(args.memoire), cpus=args.cpus, titre=args.titre,
+                              labo=labo, sortie=sys.stdout)
+            return resultat.code if resultat.code is not None else 1
         titre = (args.titre or f"{nom} : {args.commande}")[:120]
         entete = {"version": VERSION, "action": "lancer", "titre": titre, "source": source,
                   "commande": args.commande, "image": args.image, "reseau": args.reseau,
